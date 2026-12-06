@@ -1,0 +1,948 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>dinner spinnur</title>
+<style>
+:root {
+  --bg: #0f0f13;
+  --card: #1a1a22;
+  --accent: #ff6b35;
+  --accent2: #00d4ff;
+  --text: #f0f0f0;
+  --muted: #a0a0b0;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  font-family: system-ui, -apple-system, sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  min-height: 100vh;
+  padding: 12px;
+  padding-bottom: 80px;
+}
+header { text-align: center; margin-bottom: 12px; }
+h1 {
+  font-size: 1.6rem;
+  background: linear-gradient(90deg, var(--accent), var(--accent2));
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+.subtitle { color: var(--muted); font-size: 0.85rem; margin-top: 4px; }
+.modes { display: flex; justify-content: center; gap: 8px; margin: 12px 0; }
+.modes button {
+  background: var(--card);
+  border: 1px solid #333;
+  color: var(--text);
+  padding: 8px 16px;
+  border-radius: 999px;
+  cursor: pointer;
+  font-weight: 600;
+}
+.modes button.active { background: var(--accent); color: #000; border-color: var(--accent); }
+.panel {
+  background: var(--card);
+  border-radius: 12px;
+  padding: 12px;
+  margin-bottom: 12px;
+}
+.controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: center; margin-bottom: 8px; }
+input, select, button, textarea {
+  background: #252530;
+  border: 1px solid #444;
+  color: var(--text);
+  padding: 8px 12px;
+  border-radius: 8px;
+  font-size: 1rem;
+}
+button { cursor: pointer; font-weight: 600; }
+button.primary { background: var(--accent); color: #000; border: none; }
+button.secondary { background: #333; }
+button.small { padding: 4px 8px; font-size: 0.8rem; }
+.filters { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; margin: 8px 0; }
+.filter-chip {
+  background: #252530;
+  border: 1px solid #444;
+  padding: 4px 10px;
+  border-radius: 999px;
+  cursor: pointer;
+  font-size: 0.8rem;
+}
+.filter-chip.yes { background: #4ade80; color: #000; border-color: #4ade80; }
+.filter-chip.no { background: #f87171; color: #000; border-color: #f87171; }
+#wheel-container {
+  position: relative;
+  width: min(380px, 92vw);
+  height: min(380px, 92vw);
+  margin: 16px auto;
+  background: #111;
+  border-radius: 50%;
+  overflow: hidden;
+  box-shadow: 0 0 0 4px #333, 0 8px 30px rgba(0,0,0,0.6);
+}
+canvas { width: 100%; height: 100%; display: block; }
+.pointer {
+  position: absolute;
+  top: -6px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 0;
+  height: 0;
+  border-left: 12px solid transparent;
+  border-right: 12px solid transparent;
+  border-top: 20px solid var(--accent);
+  z-index: 20;
+  filter: drop-shadow(0 2px 3px rgba(0,0,0,0.8));
+}
+#status { text-align: center; color: var(--muted); font-size: 0.85rem; min-height: 1.2em; margin: 6px 0; }
+.spin-bar {
+  position: sticky;
+  bottom: 12px;
+  text-align: center;
+  z-index: 30;
+}
+#spinBtn {
+  font-size: 1.4rem;
+  padding: 14px 40px;
+  border-radius: 999px;
+  box-shadow: 0 4px 15px rgba(255,107,53,0.4);
+}
+.winner-modal {
+  position: fixed;
+  inset: 0;
+  background: rgba(0,0,0,0.8);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  z-index: 100;
+  padding: 16px;
+}
+.winner-modal.show { display: flex; }
+.winner-card {
+  background: var(--card);
+  border-radius: 16px;
+  padding: 20px;
+  max-width: 400px;
+  width: 100%;
+  text-align: center;
+  border: 2px solid var(--accent);
+}
+.winner-card h2 { color: var(--accent); font-size: 1.5rem; margin-bottom: 8px; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin: 12px 0; }
+.actions a {
+  flex: 1 1 130px;
+  background: #333;
+  color: #fff;
+  text-decoration: none;
+  padding: 8px;
+  border-radius: 8px;
+  font-size: 0.85rem;
+  text-align: center;
+}
+.custom-builder { display: none; }
+.custom-builder.active { display: block; }
+.local-panel { display: none; }
+.local-panel.active { display: block; }
+.list-item { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; background: #252530; padding: 6px; border-radius: 6px; }
+.list-item input { flex: 1; }
+.sound-toggle {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  background: var(--card);
+  border: none;
+  padding: 8px;
+  border-radius: 8px;
+  cursor: pointer;
+  z-index: 10;
+}
+</style>
+</head>
+<body>
+<div id="cookieBanner" style="position:fixed;bottom:0;left:0;right:0;background:#1a1a22;border-top:2px solid #ff6b35;padding:12px;text-align:center;z-index:200;font-size:0.85rem;line-height:1.4;">
+  Cookies are for losers, and Santa Claus. There ain’t no cookies here cuz there’s no bearded queer riding a reindeer.<br>
+  No tracking, no crumbs, no chimney visits. Just spin the wheel and pick dinner. If you want cookies, bring your own milk and a ladder.
+  <button id="cookieOk" class="small secondary" style="margin-left:8px;margin-top:6px;">Got it</button>
+</div>
+<header>
+  <h1>dinner spinnur</h1>
+  <p class="subtitle">Spin the wheel. Madison Heights & Metro Detroit favorites. Works offline.</p>
+</header>
+
+<div class="modes">
+  <button id="modeLocal" class="active">Local Finder</button>
+  <button id="modeCustom">Build Your Own</button>
+</div>
+
+<div id="localPanel" class="panel local-panel active">
+  <div class="controls">
+    <input type="text" id="zipInput" value="48071" maxlength="5" placeholder="ZIP" style="width:80px">
+    <button id="searchBtn" class="primary">Search</button>
+    <button class="radius-btn secondary active" data-radius="5">5 mi</button>
+    <button class="radius-btn secondary" data-radius="3">3 mi</button>
+    <button class="radius-btn secondary" data-radius="10">10 mi</button>
+  </div>
+  <div id="status">Ready — using local Madison Heights spots.</div>
+  <div class="filters" id="cuisineFilters"></div>
+  <div style="text-align:center;font-size:0.75rem;color:var(--muted);margin-top:2px;">Tap a category to exclude it (red). Tap again to bring it back. Filters apply to the current list only.</div>
+  <div style="text-align:center;margin-top:4px;">
+    <button id="resetFiltersBtn" class="small secondary">Reset filters</button>
+  </div>
+  <div class="filters" id="priceFilters">
+    <span class="filter-chip active" data-price="all">Any $</span>
+    <span class="filter-chip" data-price="$">$</span>
+    <span class="filter-chip" data-price="$$">$$</span>
+    <span class="filter-chip" data-price="$$$">$$$</span>
+  </div>
+  <div style="text-align:center;font-size:0.8rem;color:var(--muted);">
+    <label><input type="checkbox" id="draw12" checked> Show 15 on wheel</label>
+  </div>
+</div>
+
+<div id="customPanel" class="panel custom-builder">
+  <div class="controls">
+    <input type="text" id="wheelName" placeholder="Wheel name" style="min-width:160px">
+    <button id="saveWheelBtn" class="secondary">Save</button>
+    <select id="savedWheels"><option value="">Load saved...</option></select>
+  </div>
+  <div class="controls">
+    <input type="text" id="addName" placeholder="Name">
+    <input type="text" id="addCuisine" placeholder="Cuisine" style="width:100px">
+    <select id="addPrice"><option>$</option><option>$$</option><option>$$$</option></select>
+    <button id="addItemBtn" class="secondary">Add</button>
+  </div>
+  <textarea id="pasteList" rows="2" placeholder="Paste: Name | Cuisine | Price" style="width:100%;margin:6px 0;"></textarea>
+  <button id="importPasteBtn" class="secondary small">Import Paste</button>
+  <div id="customList" style="margin-top:8px;"></div>
+</div>
+
+<div id="wheel-container">
+  <div class="pointer"></div>
+  <canvas id="wheel"></canvas>
+</div>
+
+<div class="spin-bar">
+  <button id="spinBtn" class="primary">SPIN THE WHEEL</button>
+  <button id="shuffleBtn" class="secondary" style="margin-left:8px;">New List</button>
+  <button id="shuffleOnlyBtn" class="secondary" style="margin-left:8px;">Shuffle</button>
+  <button id="eliminateBtn" class="secondary" style="display:none;margin-left:8px;">Eliminate & Respin</button>
+</div>
+
+<div id="roster" class="panel" style="display:none;max-height:240px;overflow-y:auto;"></div>
+
+<div class="winner-modal" id="winnerModal">
+  <div class="winner-card">
+    <h2 id="winnerName">Winner!</h2>
+    <p id="winnerDetails" style="color:var(--muted);margin-bottom:8px;font-size:0.9rem;"></p>
+    <div class="actions" id="winnerActions"></div>
+    <button id="closeModal" class="secondary" style="width:100%;margin-top:8px;">Close</button>
+    <button id="modalEliminate" class="primary" style="width:100%;margin-top:6px;">Eliminate & Spin Again</button>
+  </div>
+</div>
+
+<script>
+const canvas = document.getElementById('wheel');
+const ctx = canvas.getContext('2d');
+const spinBtn = document.getElementById('spinBtn');
+const statusEl = document.getElementById('status');
+const winnerModal = document.getElementById('winnerModal');
+
+let restaurants = [];
+let currentPool = [];
+let spinning = false;
+let angle = 0;
+let velocity = 0;
+let soundOn = true;
+let audioCtx = null;
+let currentMode = 'local';
+let eliminated = new Set();
+let radiusMiles = 5;
+let currentZip = '48071';
+let centerLat = 42.5016, centerLon = -83.1027;
+let activeCuisine = 'all';
+let activePrice = 'all';
+let cuisineYes = new Set();
+let cuisineNo = new Set();
+
+const COLORS = ['#ff6b35','#00d4ff','#4ade80','#fbbf24','#a78bfa','#f472b6','#34d399','#fb923c','#60a5fa','#f87171','#c084fc','#22d3ee','#facc15','#818cf8','#f97316'];
+
+// Real local spots near Madison Heights / Metro Detroit
+const CURATED = [
+  { name: "Lao Pot", cuisine: "Hot Pot", price: "$$", lat: 42.498, lon: -83.106, address: "32707 John R Rd" },
+  { name: "Kung Fu Noodle", cuisine: "Chinese", price: "$$", lat: 42.505, lon: -83.095 },
+  { name: "Not Just Noodle", cuisine: "Asian", price: "$$", lat: 42.502, lon: -83.100 },
+  { name: "Green Lantern Pizza", cuisine: "Pizza", price: "$$", lat: 42.495, lon: -83.110 },
+  { name: "Taco Tienda Mexicana", cuisine: "Mexican", price: "$", lat: 42.500, lon: -83.098 },
+  { name: "Charlie's Restaurant", cuisine: "American", price: "$", lat: 42.503, lon: -83.102 },
+  { name: "GẠO Vietnamese", cuisine: "Vietnamese", price: "$$", lat: 42.510, lon: -83.090 },
+  { name: "Que Huong", cuisine: "Vietnamese", price: "$", lat: 42.499, lon: -83.104 },
+  { name: "Detroit 75 Kitchen", cuisine: "American", price: "$$", lat: 42.497, lon: -83.108 },
+  { name: "Shun Ramen & Sushi", cuisine: "Japanese", price: "$$", lat: 42.506, lon: -83.097 },
+  { name: "Buddy's Pizza", cuisine: "Pizza", price: "$$", lat: 42.49, lon: -83.12 },
+  { name: "Anita's Kitchen", cuisine: "Middle Eastern", price: "$$", lat: 42.48, lon: -83.13 },
+  { name: "Vinsetta Garage", cuisine: "American", price: "$$$", lat: 42.49, lon: -83.15 },
+  { name: "Noble Fish", cuisine: "Japanese", price: "$$$", lat: 42.47, lon: -83.11 },
+  { name: "Masters Restaurant", cuisine: "American", price: "$$", lat: 42.500, lon: -83.105 },
+  { name: "Fuji Japanese Buffet", cuisine: "Japanese", price: "$$", lat: 42.504, lon: -83.099 },
+  { name: "Little Saigon", cuisine: "Vietnamese", price: "$", lat: 42.498, lon: -83.103 },
+  { name: "Que Pasa Taqueria", cuisine: "Mexican", price: "$", lat: 42.51, lon: -83.12 }
+];
+
+function resizeCanvas() {
+  const container = document.getElementById('wheel-container');
+  const size = Math.min(container.clientWidth, container.clientHeight);
+  const dpr = window.devicePixelRatio || 1;
+  canvas.width = size * dpr;
+  canvas.height = size * dpr;
+  canvas.style.width = size + 'px';
+  canvas.style.height = size + 'px';
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+
+function initAudio() {
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+}
+function playTick() {
+  if (!soundOn || !audioCtx) return;
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.connect(gain); gain.connect(audioCtx.destination);
+  osc.frequency.value = 700 + Math.random()*300;
+  gain.gain.setValueAtTime(0.12, audioCtx.currentTime);
+  gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.04);
+  osc.start(); osc.stop(audioCtx.currentTime + 0.04);
+}
+function playWin() {
+  if (!soundOn || !audioCtx) return;
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.connect(gain); gain.connect(audioCtx.destination);
+  osc.frequency.setValueAtTime(440, audioCtx.currentTime);
+  osc.frequency.exponentialRampToValueAtTime(880, audioCtx.currentTime + 0.25);
+  gain.gain.setValueAtTime(0.18, audioCtx.currentTime);
+  gain.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.4);
+  osc.start(); osc.stop(audioCtx.currentTime + 0.4);
+}
+
+function haversine(lat1, lon1, lat2, lon2) {
+  const R = 3958.8;
+  const dLat = (lat2 - lat1) * Math.PI / 180;
+  const dLon = (lon2 - lon1) * Math.PI / 180;
+  const a = Math.sin(dLat/2)**2 + Math.cos(lat1*Math.PI/180)*Math.cos(lat2*Math.PI/180)*Math.sin(dLon/2)**2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+}
+
+async function fetchZip(zip) {
+  try {
+    const res = await fetch(`https://api.zippopotam.us/us/${zip}`);
+    if (!res.ok) throw new Error();
+    const data = await res.json();
+    const p = data.places[0];
+    return { lat: +p.latitude, lon: +p.longitude, city: p['place name'], state: p['state abbreviation'] };
+  } catch { return null; }
+}
+
+const GEOAPIFY_KEY = '02b6ac6b957a4d32a07fc84a15d0a034';
+
+async function fetchGeoapify(lat, lon, radiusM, categoryFilter = null) {
+  if (!GEOAPIFY_KEY) return null;
+  let cats = 'catering.restaurant,catering.cafe,catering.fast_food,catering.bar';
+  if (categoryFilter && categoryFilter.length) {
+    // Map common names to Geoapify category keys
+    const mapped = categoryFilter.map(c => {
+      const lower = c.toLowerCase().replace(/\s+/g, '_');
+      if (lower.includes('pizza')) return 'catering.restaurant.pizza';
+      if (lower.includes('chinese') || lower.includes('asian')) return 'catering.restaurant.chinese,catering.restaurant.asian';
+      if (lower.includes('mexican') || lower.includes('taco')) return 'catering.restaurant.mexican';
+      if (lower.includes('italian')) return 'catering.restaurant.italian';
+      if (lower.includes('japanese') || lower.includes('sushi') || lower.includes('ramen')) return 'catering.restaurant.japanese,catering.restaurant.sushi';
+      if (lower.includes('vietnamese')) return 'catering.restaurant.vietnamese';
+      if (lower.includes('american') || lower.includes('burger')) return 'catering.restaurant.american,catering.fast_food.burger';
+      if (lower.includes('cafe') || lower.includes('coffee')) return 'catering.cafe';
+      if (lower.includes('bar')) return 'catering.bar';
+      if (lower.includes('fast')) return 'catering.fast_food';
+      return `catering.restaurant.${lower},catering.restaurant`;
+    });
+    cats = [...new Set(mapped.join(',').split(','))].join(',');
+  }
+  const limit = categoryFilter && categoryFilter.length ? 100 : 100;
+  const url = `https://api.geoapify.com/v2/places?categories=${cats}&filter=circle:${lon},${lat},${Math.round(radiusM)}&bias=proximity:${lon},${lat}&limit=${limit}&apiKey=${GEOAPIFY_KEY}`;
+  try {
+    const res = await fetch(url);
+    if (!res.ok) return null;
+    const data = await res.json();
+    const seen = new Set();
+    const out = [];
+    for (const f of (data.features || [])) {
+      const p = f.properties || {};
+      const name = p.name;
+      if (!name || seen.has(name.toLowerCase())) continue;
+      seen.add(name.toLowerCase());
+      const latE = p.lat || f.geometry?.coordinates?.[1];
+      const lonE = p.lon || f.geometry?.coordinates?.[0];
+      if (!latE || !lonE) continue;
+      let cuisine = 'Restaurant';
+      const catsArr = p.categories || [];
+      const specific = catsArr.find(c => c.startsWith('catering.restaurant.') && c !== 'catering.restaurant');
+      if (specific) cuisine = specific.split('.').pop().replace(/_/g, ' ');
+      else if (catsArr.includes('catering.cafe')) cuisine = 'Cafe';
+      else if (catsArr.includes('catering.bar')) cuisine = 'Bar';
+      // Skip pure fast food
+      if (catsArr.includes('catering.fast_food') && !catsArr.some(c => c.startsWith('catering.restaurant'))) continue;
+      out.push({
+        name,
+        cuisine: cuisine.charAt(0).toUpperCase() + cuisine.slice(1),
+        price: '$$',
+        lat: latE,
+        lon: lonE,
+        website: p.website || '',
+        address: p.formatted || p.address_line2 || ''
+      });
+    }
+    return out.length ? out : null;
+  } catch (e) {
+    console.warn('Geoapify failed', e);
+    return null;
+  }
+}
+
+async function fetchPhoton(lat, lon, radiusM) {
+  try {
+    // Photon reverse with restaurant tag filter
+    const radiusKm = Math.max(1, Math.min(10, radiusM / 1000));
+    const url = `https://photon.komoot.io/reverse?lat=${lat}&lon=${lon}&radius=${radiusKm}&osm_tag=amenity:restaurant&limit=50`;
+    const res = await fetch(url);
+    if (!res.ok) return null;
+    const data = await res.json();
+    const seen = new Set();
+    const out = [];
+    for (const f of (data.features || [])) {
+      const p = f.properties || {};
+      const name = p.name;
+      if (!name || seen.has(name.toLowerCase())) continue;
+      seen.add(name.toLowerCase());
+      const coords = f.geometry?.coordinates;
+      if (!coords) continue;
+      out.push({
+        name,
+        cuisine: (p.osm_value || 'Restaurant').replace(/_/g, ' '),
+        price: '$$',
+        lat: coords[1],
+        lon: coords[0],
+        website: '',
+        address: [p.street, p.city].filter(Boolean).join(', ')
+      });
+    }
+    return out.length > 3 ? out : null;
+  } catch (e) {
+    console.warn('Photon failed', e);
+    return null;
+  }
+}
+
+async function fetchOverpass(lat, lon, radiusM) {
+  const query = `[out:json][timeout:25];(node["amenity"~"restaurant|cafe"](around:${Math.round(radiusM)},${lat},${lon});way["amenity"~"restaurant|cafe"](around:${Math.round(radiusM)},${lat},${lon}););out center tags;`;
+  const directEndpoints = [
+    'https://overpass-api.de/api/interpreter',
+    'https://overpass.openstreetmap.fr/api/interpreter'
+  ];
+  const proxies = [
+    'https://proxy.cors.dev/',
+    'https://api.allorigins.win/raw?url='
+  ];
+
+  // Try dirt first
+  for (const base of directEndpoints) {
+    try {
+      const url = base + '?data=' + encodeURIComponent(query);
+      const res = await fetch(url, { method: 'GET', headers: { 'Accept': 'application/json' } });
+      if (!res.ok) continue;
+      const data = await res.json();
+      const results = parseOverpass(data);
+      if (results.length > 3) return results;
+    } catch (e) { console.warn('Direct failed', base); }
+  }
+
+  // Try via CORS proxy
+  for (const proxy of proxies) {
+    for (const base of directEndpoints) {
+      try {
+        const target = base + '?data=' + encodeURIComponent(query);
+        const url = proxy + encodeURIComponent(target);
+        const res = await fetch(url);
+        if (!res.ok) continue;
+        const text = await res.text();
+        let data;
+        try { data = JSON.parse(text); } catch { continue; }
+        const results = parseOverpass(data);
+        if (results.length > 3) return results;
+      } catch (e) { console.warn('Proxy failed', proxy); }
+    }
+  }
+  return null;
+}
+
+function parseOverpass(data) {
+  const seen = new Set();
+  const out = [];
+  for (const el of (data.elements || [])) {
+    const name = el.tags?.name;
+    if (!name || seen.has(name.toLowerCase())) continue;
+    seen.add(name.toLowerCase());
+    const latE = el.lat || el.center?.lat;
+    const lonE = el.lon || el.center?.lon;
+    if (!latE) continue;
+    out.push({
+      name,
+      cuisine: ((el.tags?.cuisine || 'Restaurant').split(';')[0] || 'Restaurant').replace(/_/g, ' '),
+      price: '$$',
+      lat: latE,
+      lon: lonE,
+      website: el.tags?.website || el.tags?.['contact:website'] || '',
+      address: [el.tags?.['addr:housenumber'], el.tags?.['addr:street']].filter(Boolean).join(' ') || ''
+    });
+  }
+  return out.slice(0, 100);
+}
+
+function setCurated() {
+  restaurants = CURATED.map(r => ({ ...r, distance: haversine(centerLat, centerLon, r.lat, r.lon).toFixed(1) }));
+  statusEl.textContent = `Using ${restaurants.length} local Madison Heights / Metro Detroit favorites.`;
+  updateFilters();
+  applyFilters();
+}
+
+async function loadLocal() {
+  statusEl.textContent = 'Looking up ZIP ' + currentZip + '...';
+  restaurants = [];
+  currentPool = [];
+  drawWheel();
+  const loc = await fetchZip(currentZip);
+  if (!loc) {
+    statusEl.textContent = 'ZIP not found. Using Madison Heights list.';
+    setCurated();
+    return;
+  }
+  centerLat = loc.lat;
+  centerLon = loc.lon;
+  statusEl.textContent = loc.city + ', ' + loc.state + ' — fetching restaurants...';
+  const radiusM = radiusMiles * 1609.34;
+  // Prefer Geoapify
+  let fetched = await fetchGeoapify(centerLat, centerLon, radiusM);
+  let source = 'Geoapify';
+  if (!fetched || fetched.length < 3) {
+    fetched = await fetchOverpass(centerLat, centerLon, radiusM);
+    source = 'OpenStreetMap';
+  }
+  if (fetched && fetched.length > 3) {
+    restaurants = fetched.map(r => ({ ...r, distance: haversine(centerLat, centerLon, r.lat, r.lon).toFixed(1) }));
+    statusEl.textContent = 'Loaded ' + restaurants.length + ' spots near ' + loc.city + ' (' + source + ').';
+  } else {
+    statusEl.textContent = 'Live lookup failed for ' + currentZip + ' (public Overpass is rate-limited). Showing Madison Heights list. Use Shuffle to randomize, or switch to Custom.';
+    setCurated();
+    return;
+  }
+  eliminated.clear();
+  cuisineYes.clear();
+  cuisineNo.clear();
+  updateFilters();
+  applyFilters();
+}
+
+function updateFilters() {
+  const cuisines = [...new Set(restaurants.map(r => r.cuisine).filter(Boolean))].sort();
+  const cont = document.getElementById('cuisineFilters');
+  cont.innerHTML = cuisines.map(c => {
+    const state = cuisineYes.has(c) ? 'no' : '';
+    return `<span class="filter-chip ${state}" data-cuisine="${c}">${c}</span>`;
+  }).join('') || '<span style="color:#a0a0b0;font-size:0.8rem;">No categories</span>';
+  cont.querySelectorAll('.filter-chip').forEach(chip => {
+    chip.onclick = () => {
+      const c = chip.dataset.cuisine;
+      if (cuisineYes.has(c)) cuisineYes.delete(c);
+      else cuisineYes.add(c);
+      updateFilters();
+      applyFilters();
+    };
+  });
+}
+
+document.getElementById('resetFiltersBtn').onclick = () => {
+  cuisineYes.clear();
+  cuisineNo.clear();
+  activePrice = 'all';
+  document.querySelectorAll('#priceFilters .filter-chip').forEach(c => c.classList.remove('active'));
+  document.querySelector('#priceFilters .filter-chip[data-price="all"]').classList.add('active');
+  updateFilters();
+  applyFilters();
+  statusEl.textContent = 'Filters cleared.';
+};
+
+document.getElementById('priceFilters').querySelectorAll('.filter-chip').forEach(chip => {
+  chip.onclick = () => {
+    document.getElementById('priceFilters').querySelectorAll('.filter-chip').forEach(c => c.classList.remove('active'));
+    chip.classList.add('active');
+    activePrice = chip.dataset.price;
+    applyFilters();
+  };
+});
+
+function applyFilters() {
+  filtered = restaurants.filter(r => {
+    if (eliminated.has(r.name)) return false;
+    if (cuisineYes.has(r.cuisine)) return false; // selected = excluded
+    if (activePrice !== 'all' && r.price !== activePrice) return false;
+    return true;
+  });
+  const limit = document.getElementById('draw12').checked && filtered.length > 15;
+  currentPool = limit ? [...filtered].sort(() => 0.5 - Math.random()).slice(0, 15) : [...filtered];
+  drawWheel();
+  renderRoster();
+  spinBtn.disabled = currentPool.length < 2;
+}
+
+function drawWheel() {
+  resizeCanvas();
+  const w = canvas.width / (window.devicePixelRatio || 1);
+  const h = canvas.height / (window.devicePixelRatio || 1);
+  const cx = w / 2, cy = h / 2, r = Math.min(w, h) / 2 - 4;
+  ctx.clearRect(0, 0, w, h);
+  if (!currentPool.length) {
+    ctx.fillStyle = '#222';
+    ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#fff'; ctx.font = '16px sans-serif'; ctx.textAlign = 'center';
+    ctx.fillText('No matches', cx, cy);
+    return;
+  }
+  const slice = (Math.PI * 2) / currentPool.length;
+  currentPool.forEach((rest, i) => {
+    const start = angle + i * slice;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.arc(cx, cy, r, start, start + slice);
+    ctx.closePath();
+    ctx.fillStyle = COLORS[i % COLORS.length];
+    ctx.fill();
+    ctx.strokeStyle = '#0a0a0a';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(start + slice / 2);
+    ctx.fillStyle = '#fff';
+    ctx.font = `bold ${currentPool.length > 12 ? 11 : 13}px sans-serif`;
+    ctx.textAlign = 'right';
+    const label = rest.name.length > 16 ? rest.name.slice(0, 14) + '…' : rest.name;
+    ctx.fillText(label, r - 8, 4);
+    ctx.restore();
+  });
+  ctx.beginPath();
+  ctx.arc(cx, cy, 28, 0, Math.PI * 2);
+  ctx.fillStyle = '#1a1a22';
+  ctx.fill();
+  ctx.strokeStyle = '#ff6b35';
+  ctx.lineWidth = 3;
+  ctx.stroke();
+}
+
+function animate() {
+  if (!spinning && Math.abs(velocity) < 0.001) return;
+  angle += velocity;
+  velocity *= 0.987;
+  if (Math.abs(velocity) < 0.0015) {
+    velocity = 0;
+    spinning = false;
+    onSpinEnd();
+  }
+  const slice = (Math.PI * 2) / Math.max(1, currentPool.length);
+  const tick = Math.floor((((angle % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2)) / slice);
+  if (spinning && tick !== lastTick) {
+    playTick();
+    lastTick = tick;
+  }
+  drawWheel();
+  requestAnimationFrame(animate);
+}
+let lastTick = -1;
+
+function onSpinEnd() {
+  if (!currentPool.length) return;
+  const slice = (Math.PI * 2) / currentPool.length;
+  // Pointer is at top (-PI/2). Compute which slice is under it.
+  let rel = (-Math.PI / 2 - angle) % (Math.PI * 2);
+  if (rel < 0) rel += Math.PI * 2;
+  const idx = Math.floor(rel / slice) % currentPool.length;
+  showWinner(currentPool[idx]);
+  playWin();
+  document.getElementById('eliminateBtn').style.display = 'inline-block';
+}
+
+function showWinner(rest) {
+  document.getElementById('winnerName').textContent = rest.name;
+  let d = rest.cuisine || '';
+  if (rest.price) d += ' • ' + rest.price;
+  if (rest.distance) d += ' • ' + rest.distance + ' mi';
+  if (rest.address) d += '<br>' + rest.address;
+  document.getElementById('winnerDetails').innerHTML = d;
+  const acts = document.getElementById('winnerActions');
+  acts.innerHTML = '';
+  const q = encodeURIComponent(rest.name + ' Madison Heights MI');
+  const dest = (rest.lat && rest.lon) ? `${rest.lat},${rest.lon}` : q;
+  [
+    ['Navigate', `https://www.google.com/maps/dir/?api=1&destination=${dest}`],
+    ['Maps', `https://www.google.com/maps/search/?api=1&query=${q}`],
+    ['Website', rest.website || `https://www.google.com/search?q=${encodeURIComponent(rest.name + ' website')}`],
+    ['DoorDash', `https://www.doordash.com/search/store/${encodeURIComponent(rest.name)}`],
+    ['Grubhub', `https://www.grubhub.com/search?queryText=${encodeURIComponent(rest.name)}`],
+    ['Uber Eats', `https://www.ubereats.com/search?q=${encodeURIComponent(rest.name)}`]
+  ].forEach(([label, url]) => {
+    const a = document.createElement('a');
+    a.href = url; a.target = '_blank'; a.rel = 'noopener'; a.textContent = label;
+    acts.appendChild(a);
+  });
+  winnerModal.classList.add('show');
+}
+
+function renderRoster() {
+  const roster = document.getElementById('roster');
+  if (currentMode !== 'local' || !restaurants.length) { roster.style.display = 'none'; return; }
+  roster.style.display = 'block';
+  roster.innerHTML = `
+    <div style="font-weight:600;margin-bottom:8px;">Full list (${restaurants.length}) — ${currentPool.length} on wheel</div>
+  ` + restaurants.map(r => {
+    const onWheel = currentPool.some(p => p.name === r.name);
+    return `<div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid #333;font-size:0.85rem;${onWheel ? 'background:#252530;' : ''}"><span>${r.name}<br><small style="color:#a0a0b0">${r.cuisine} ${r.price||''}</small></span><button class="small secondary add-custom" data-name="${r.name}">+</button></div>`;
+  }).join('');
+  roster.querySelectorAll('.add-custom').forEach(b => {
+    b.onclick = () => {
+      const r = restaurants.find(x => x.name === b.dataset.name);
+      if (r && !customItems.some(c => c.name === r.name)) {
+        customItems.push({ name: r.name, cuisine: r.cuisine, price: r.price || '$$' });
+        saveCustom(); renderCustomList();
+      }
+    };
+  });
+}
+
+// Custom
+let customItems = JSON.parse(localStorage.getItem('dinnerCustomItems') || '[]');
+let savedWheels = JSON.parse(localStorage.getItem('dinnerSavedWheels') || '{}');
+
+function renderCustomList() {
+  const cont = document.getElementById('customList');
+  cont.innerHTML = customItems.map((item, i) => `
+    <div class="list-item">
+      <input value="${item.name}" data-i="${i}" data-f="name">
+      <input value="${item.cuisine||''}" data-i="${i}" data-f="cuisine" style="width:90px">
+      <select data-i="${i}" data-f="price">${['$','$$','$$$'].map(p=>`<option ${p===item.price?'selected':''}>${p}</option>`).join('')}</select>
+      <button class="small" onclick="removeCustom(${i})">✕</button>
+    </div>`).join('') || '<p style="color:#a0a0b0;text-align:center;font-size:0.85rem;">Add items above</p>';
+  cont.querySelectorAll('input,select').forEach(el => {
+    el.onchange = () => {
+      customItems[+el.dataset.i][el.dataset.f] = el.value;
+      saveCustom();
+      if (currentMode === 'custom') applyCustom();
+    };
+  });
+}
+function removeCustom(i) {
+  customItems.splice(i, 1);
+  saveCustom(); renderCustomList();
+  if (currentMode === 'custom') applyCustom();
+}
+function saveCustom() { localStorage.setItem('dinnerCustomItems', JSON.stringify(customItems)); }
+function applyCustom() {
+  currentPool = customItems.filter(x => x.name);
+  eliminated.clear();
+  drawWheel();
+  spinBtn.disabled = currentPool.length < 2;
+  document.getElementById('roster').style.display = 'none';
+}
+
+// Modes
+document.getElementById('modeLocal').onclick = () => {
+  currentMode = 'local';
+  document.getElementById('modeLocal').classList.add('active');
+  document.getElementById('modeCustom').classList.remove('active');
+  document.getElementById('localPanel').classList.add('active');
+  document.getElementById('customPanel').classList.remove('active');
+  applyFilters();
+};
+document.getElementById('modeCustom').onclick = () => {
+  currentMode = 'custom';
+  document.getElementById('modeCustom').classList.add('active');
+  document.getElementById('modeLocal').classList.remove('active');
+  document.getElementById('customPanel').classList.add('active');
+  document.getElementById('localPanel').classList.remove('active');
+  applyCustom();
+  renderCustomList();
+};
+
+// Events
+document.getElementById('searchBtn').onclick = () => {
+  currentZip = document.getElementById('zipInput').value.trim() || '48071';
+  loadLocal();
+};
+document.querySelectorAll('.radius-btn').forEach(btn => {
+  btn.onclick = () => {
+    document.querySelectorAll('.radius-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    radiusMiles = +btn.dataset.radius;
+    if (currentMode === 'local') loadLocal();
+  };
+});
+document.getElementById('draw12').onchange = applyFilters;
+
+spinBtn.onclick = () => {
+  if (spinning || currentPool.length < 2) return;
+  initAudio();
+  spinning = true;
+  velocity = 0.35 + Math.random() * 0.45;
+  lastTick = -1;
+  document.getElementById('eliminateBtn').style.display = 'none';
+  animate();
+};
+
+document.getElementById('eliminateBtn').onclick = document.getElementById('modalEliminate').onclick = () => {
+  const name = document.getElementById('winnerName').textContent;
+  eliminated.add(name);
+  winnerModal.classList.remove('show');
+  if (currentMode === 'local') applyFilters();
+  else {
+    const i = customItems.findIndex(c => c.name === name);
+    if (i >= 0) customItems.splice(i, 1);
+    saveCustom(); renderCustomList(); applyCustom();
+  }
+  setTimeout(() => spinBtn.click(), 200);
+};
+document.getElementById('closeModal').onclick = () => winnerModal.classList.remove('show');
+
+document.getElementById('soundToggle').onclick = () => {
+  soundOn = !soundOn;
+  document.getElementById('soundToggle').textContent = soundOn ? '🔊' : '🔇';
+};
+
+document.getElementById('addItemBtn').onclick = () => {
+  const n = document.getElementById('addName').value.trim();
+  if (!n) return;
+  customItems.push({ name: n, cuisine: document.getElementById('addCuisine').value.trim() || 'Custom', price: document.getElementById('addPrice').value });
+  document.getElementById('addName').value = '';
+  saveCustom(); renderCustomList();
+  if (currentMode === 'custom') applyCustom();
+};
+document.getElementById('importPasteBtn').onclick = () => {
+  document.getElementById('pasteList').value.split('\n').forEach(line => {
+    const p = line.split('|').map(s => s.trim());
+    if (p[0]) customItems.push({ name: p[0], cuisine: p[1] || 'Custom', price: p[2] || '$$' });
+  });
+  document.getElementById('pasteList').value = '';
+  saveCustom(); renderCustomList();
+  if (currentMode === 'custom') applyCustom();
+};
+document.getElementById('saveWheelBtn').onclick = () => {
+  const n = document.getElementById('wheelName').value.trim() || 'My Wheel';
+  savedWheels[n] = [...customItems];
+  localStorage.setItem('dinnerSavedWheels', JSON.stringify(savedWheels));
+  updateSaved();
+};
+function updateSaved() {
+  const sel = document.getElementById('savedWheels');
+  sel.innerHTML = '<option value="">Load saved...</option>' + Object.keys(savedWheels).map(k => `<option>${k}</option>`).join('');
+}
+document.getElementById('savedWheels').onchange = function() {
+  if (!this.value) return;
+  customItems = [...(savedWheels[this.value] || [])];
+  saveCustom(); renderCustomList();
+  if (currentMode === 'custom') applyCustom();
+};
+
+async function shuffleList() {
+  statusEl.textContent = 'Loading a new list from backup source...';
+  const zip = document.getElementById('zipInput').value.trim() || currentZip || '48071';
+  currentZip = zip;
+  cuisineYes.clear();
+  cuisineNo.clear();
+  activePrice = 'all';
+  document.querySelectorAll('#priceFilters .filter-chip').forEach(c => c.classList.remove('active'));
+  const anyPrice = document.querySelector('#priceFilters .filter-chip[data-price="all"]');
+  if (anyPrice) anyPrice.classList.add('active');
+
+  const loc = await fetchZip(zip);
+  if (!loc) {
+    statusEl.textContent = 'Could not look up ZIP.';
+    return;
+  }
+  centerLat = loc.lat;
+  centerLon = loc.lon;
+  const radiusM = radiusMiles * 1609.34;
+
+  // Second API: Overpass, third: Photon, then Geoapify
+  let fetched = await fetchOverpass(centerLat, centerLon, radiusM);
+  let source = 'Overpass';
+  if (!fetched || fetched.length < 4) {
+    fetched = await fetchPhoton(centerLat, centerLon, radiusM);
+    source = 'Photon';
+  }
+  if (!fetched || fetched.length < 4) {
+    fetched = await fetchGeoapify(centerLat, centerLon, radiusM);
+    source = 'Geoapify';
+  }
+  if (fetched && fetched.length > 4) {
+    restaurants = fetched.map(r => ({ ...r, distance: haversine(centerLat, centerLon, r.lat, r.lon).toFixed(1) }));
+    eliminated.clear();
+    updateFilters();
+    applyFilters();
+    statusEl.textContent = 'New list from ' + source + ': ' + restaurants.length + ' spots near ' + loc.city + '.';
+  } else {
+    statusEl.textContent = 'Backup source returned nothing. Try a different ZIP.';
+  }
+}
+
+function shuffleWheel() {
+  if (restaurants.length < 2) return;
+  const pool = restaurants.filter(r => {
+    if (eliminated.has(r.name)) return false;
+    if (cuisineYes.has(r.cuisine)) return false;
+    if (activePrice !== 'all' && r.price !== activePrice) return false;
+    return true;
+  });
+  if (pool.length < 2) {
+    statusEl.textContent = 'Not enough matching spots to shuffle.';
+    return;
+  }
+  // Shuffle the full filtered list order, then put 15 on the wheel
+  restaurants = [...pool].sort(() => Math.random() - 0.5).concat(restaurants.filter(r => !pool.includes(r)));
+  const count = Math.min(15, pool.length);
+  currentPool = restaurants.filter(r => pool.some(p => p.name === r.name)).slice(0, count);
+  angle = 0;
+  drawWheel();
+  renderRoster();
+  statusEl.textContent = 'Shuffled — ' + currentPool.length + ' on the wheel.';
+  spinBtn.disabled = false;
+}
+
+document.getElementById('shuffleOnlyBtn').onclick = shuffleWheel;
+
+// Wire shuffle
+document.getElementById('shuffleBtn').onclick = async () => {
+  const btn = document.getElementById('shuffleBtn');
+  const original = btn.textContent;
+  btn.textContent = 'Loading...';
+  btn.disabled = true;
+  await shuffleList();
+  btn.textContent = original;
+  btn.disabled = false;
+};
+
+// Boot immediately with local data so the spinner is always visible
+setCurated();
+updateSaved();
+renderCustomList();
+// Optional live upgrade in background
+setTimeout(() => { if (currentMode === 'local') loadLocal(); }, 100);
+</script>
+</body>
+</html>
+ 
