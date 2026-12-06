@@ -69,6 +69,7 @@ button.small { padding: 4px 8px; font-size: 0.8rem; }
   border-radius: 999px;
   cursor: pointer;
   font-size: 0.8rem;
+  user-select: none;
 }
 .filter-chip.yes { background: #4ade80; color: #000; border-color: #4ade80; }
 .filter-chip.no { background: #f87171; color: #000; border-color: #f87171; }
@@ -147,17 +148,18 @@ canvas { width: 100%; height: 100%; display: block; }
 .local-panel.active { display: block; }
 .list-item { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; background: #252530; padding: 6px; border-radius: 6px; }
 .list-item input { flex: 1; }
-.sound-toggle {
-  position: absolute;
-  top: 12px;
-  right: 12px;
-  background: var(--card);
-  border: none;
-  padding: 8px;
-  border-radius: 8px;
-  cursor: pointer;
-  z-index: 10;
+#supportBtn {
+  display: inline-block;
+  margin-top: 8px;
+  padding: 6px 14px;
+  background: #333;
+  color: var(--text);
+  text-decoration: none;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  border: 1px solid #444;
 }
+#supportBtn:hover { background: #444; }
 </style>
 </head>
 <body>
@@ -169,6 +171,9 @@ canvas { width: 100%; height: 100%; display: block; }
 <header>
   <h1>dinner spinnur</h1>
   <p class="subtitle">Spin the wheel. Madison Heights & Metro Detroit favorites. Works offline.</p>
+  <div>
+    <a id="supportBtn" href="mailto:hello@itsthecorn.dog?subject=dinner%20spinnur%20support">Support</a>
+  </div>
 </header>
 
 <div class="modes">
@@ -186,7 +191,11 @@ canvas { width: 100%; height: 100%; display: block; }
   </div>
   <div id="status">Ready — using local Madison Heights spots.</div>
   <div class="filters" id="cuisineFilters"></div>
-  <div style="text-align:center;font-size:0.75rem;color:var(--muted);margin-top:2px;">Tap a category to exclude it (red). Tap again to bring it back. Filters apply to the current list only.</div>
+  <div style="text-align:center;font-size:0.75rem;color:var(--muted);margin-top:2px;">
+    Tap once = <span style="color:#4ade80;font-weight:600;">Only these (Green)</span> ·
+    Tap twice = <span style="color:#f87171;font-weight:600;">Exclude (Red)</span> ·
+    Tap again = Reset
+  </div>
   <div style="text-align:center;margin-top:4px;">
     <button id="resetFiltersBtn" class="small secondary">Reset filters</button>
   </div>
@@ -261,15 +270,91 @@ let eliminated = new Set();
 let radiusMiles = 5;
 let currentZip = '48071';
 let centerLat = 42.5016, centerLon = -83.1027;
-let activeCuisine = 'all';
 let activePrice = 'all';
 let cuisineYes = new Set();
 let cuisineNo = new Set();
+const seenNames = new Set();
 
 const COLORS = ['#ff6b35','#00d4ff','#4ade80','#fbbf24','#a78bfa','#f472b6','#34d399','#fb923c','#60a5fa','#f87171','#c084fc','#22d3ee','#facc15','#818cf8','#f97316'];
 
+const GRANULAR_CATEGORIES = [
+  'Pizza', 'Burgers', 'Tacos / Mexican', 'Italian', 'Chinese',
+  'Japanese / Sushi', 'Ramen / Noodles', 'Vietnamese / Pho', 'Thai',
+  'Korean', 'Indian', 'Middle Eastern', 'Greek / Mediterranean',
+  'BBQ', 'Wings', 'Chicken', 'Seafood', 'Steakhouse',
+  'Sandwiches / Deli', 'Breakfast / Diner', 'Bakery / Dessert',
+  'Cafe / Coffee', 'Bar / Pub', 'American', 'Fast Food', 'Hot Pot'
+];
+
+const GEOAPIFY_CATEGORY_MAP = {
+  'Pizza': 'catering.restaurant.pizza,catering.fast_food.pizza',
+  'Burgers': 'catering.restaurant.burger,catering.fast_food.burger',
+  'Tacos / Mexican': 'catering.restaurant.mexican,catering.fast_food.mexican',
+  'Italian': 'catering.restaurant.italian',
+  'Chinese': 'catering.restaurant.chinese',
+  'Japanese / Sushi': 'catering.restaurant.japanese,catering.restaurant.sushi',
+  'Ramen / Noodles': 'catering.restaurant.ramen,catering.restaurant.noodle',
+  'Vietnamese / Pho': 'catering.restaurant.vietnamese',
+  'Thai': 'catering.restaurant.thai',
+  'Korean': 'catering.restaurant.korean',
+  'Indian': 'catering.restaurant.indian',
+  'Middle Eastern': 'catering.restaurant.middle_eastern,catering.restaurant.lebanese',
+  'Greek / Mediterranean': 'catering.restaurant.greek,catering.restaurant.mediterranean',
+  'BBQ': 'catering.restaurant.barbecue',
+  'Wings': 'catering.restaurant.chicken,catering.fast_food.chicken',
+  'Chicken': 'catering.restaurant.chicken,catering.fast_food.chicken',
+  'Seafood': 'catering.restaurant.seafood,catering.restaurant.fish_and_chips',
+  'Steakhouse': 'catering.restaurant.steak_house',
+  'Sandwiches / Deli': 'catering.restaurant.sandwich,catering.fast_food.sandwich',
+  'Breakfast / Diner': 'catering.restaurant.breakfast,catering.restaurant.diner',
+  'Bakery / Dessert': 'catering.cafe.dessert,catering.cafe.ice_cream',
+  'Cafe / Coffee': 'catering.cafe,catering.cafe.coffee_shop',
+  'Bar / Pub': 'catering.bar,catering.pub,catering.taproom',
+  'American': 'catering.restaurant.american',
+  'Fast Food': 'catering.fast_food',
+  'Hot Pot': 'catering.restaurant'
+};
+
+function classifyPlace(name, rawCats = []) {
+  const tags = new Set();
+  const text = ((name || '') + ' ' + (rawCats || []).join(' ')).toLowerCase();
+  const rules = [
+    ['Pizza', /\bpizza|pizzeria|jet'?s|hungry howie|little caesars|buddy'?s|green lantern/],
+    ['Burgers', /\bburger|five guys|culver|smashburger|red robin|bates\b/],
+    ['Tacos / Mexican', /\btaco|mexican|taqueria|burrito|quesadilla|chipotle|que pasa/],
+    ['Italian', /\bitalian|pasta|trattoria|osteria|olive garden|carrabba\b/],
+    ['Chinese', /\bchinese|wok|szechuan|kung fu|panda express|dumpling|dim sum/],
+    ['Japanese / Sushi', /\bjapanese|sushi|hibachi|teriyaki|izakaya|noble fish|fuji|shun/],
+    ['Ramen / Noodles', /\bramen|noodle|udon|soba|not just noodle|kung fu noodle/],
+    ['Vietnamese / Pho', /\bvietnamese|pho\b|banh mi|saigon|que huong|gạo|gao|little saigon/],
+    ['Thai', /\bthai|pad thai/],
+    ['Korean', /\bkorean|kbbq|bibimbap|bulgogi\b/],
+    ['Indian', /\bindian|masala|tandoori|biryani|naan\b/],
+    ['Middle Eastern', /\bmiddle.?eastern|shawarma|falafel|hummus|anita/],
+    ['Greek / Mediterranean', /\bgreek|gyro|souvlaki|mediterranean\b/],
+    ['BBQ', /\bbbq|barbecue|smokehouse|brisket|ribs\b/],
+    ['Wings', /\bwing|buffalo wild|wingstop\b/],
+    ['Chicken', /\bchicken|chick-fil-a|popeyes|kfc|raising cane|dave'?s hot\b/],
+    ['Seafood', /\bseafood|fish|oyster|crab|lobster|shrimp\b/],
+    ['Steakhouse', /\bsteak|steakhouse|chophouse|texas roadhouse|outback\b/],
+    ['Sandwiches / Deli', /\bsandwich|deli|sub|subway|jersey mike|jimmy john/],
+    ['Breakfast / Diner', /\bbreakfast|diner|pancake|waffle|ihop|denny|coney\b/],
+    ['Bakery / Dessert', /\bbakery|dessert|ice cream|gelato|donut|pastry|sweet/],
+    ['Cafe / Coffee', /\bcafe|coffee|espresso|starbucks|biggby|tim hortons\b/],
+    ['Bar / Pub', /\bbar\b|\bpub\b|tavern|brewery|taproom|grill & bar|bar & grill/],
+    ['American', /\bamerican|vinsetta|masters|charlie'?s|detroit 75/],
+    ['Fast Food', /\bfast.?food|drive.?thru|mcdonald|wendy|burger king|taco bell/],
+    ['Hot Pot', /\bhot.?pot|lao pot/]
+  ];
+  for (const [label, regex] of rules) {
+    if (regex.test(text)) tags.add(label);
+  }
+  if (!tags.size) tags.add('Restaurant');
+  return [...tags];
+}
+
 // Real local spots near Madison Heights / Metro Detroit
-const CURATED = [
+const CURATED_RAW = [
   { name: "Lao Pot", cuisine: "Hot Pot", price: "$$", lat: 42.498, lon: -83.106, address: "32707 John R Rd" },
   { name: "Kung Fu Noodle", cuisine: "Chinese", price: "$$", lat: 42.505, lon: -83.095 },
   { name: "Not Just Noodle", cuisine: "Asian", price: "$$", lat: 42.502, lon: -83.100 },
@@ -289,6 +374,16 @@ const CURATED = [
   { name: "Little Saigon", cuisine: "Vietnamese", price: "$", lat: 42.498, lon: -83.103 },
   { name: "Que Pasa Taqueria", cuisine: "Mexican", price: "$", lat: 42.51, lon: -83.12 }
 ];
+
+function normalizePlace(r) {
+  const cuisines = classifyPlace(r.name, [r.cuisine || '']);
+  return {
+    ...r,
+    cuisine: cuisines[0],
+    cuisines,
+    distance: haversine(centerLat, centerLon, r.lat, r.lon).toFixed(1)
+  };
+}
 
 function resizeCanvas() {
   const container = document.getElementById('wheel-container');
@@ -346,29 +441,17 @@ async function fetchZip(zip) {
 
 const GEOAPIFY_KEY = '02b6ac6b957a4d32a07fc84a15d0a034';
 
-async function fetchGeoapify(lat, lon, radiusM, categoryFilter = null) {
+async function fetchGeoapify(lat, lon, radiusM, includeCategories = []) {
   if (!GEOAPIFY_KEY) return null;
   let cats = 'catering.restaurant,catering.cafe,catering.fast_food,catering.bar';
-  if (categoryFilter && categoryFilter.length) {
-    // Map common names to Geoapify category keys
-    const mapped = categoryFilter.map(c => {
-      const lower = c.toLowerCase().replace(/\s+/g, '_');
-      if (lower.includes('pizza')) return 'catering.restaurant.pizza';
-      if (lower.includes('chinese') || lower.includes('asian')) return 'catering.restaurant.chinese,catering.restaurant.asian';
-      if (lower.includes('mexican') || lower.includes('taco')) return 'catering.restaurant.mexican';
-      if (lower.includes('italian')) return 'catering.restaurant.italian';
-      if (lower.includes('japanese') || lower.includes('sushi') || lower.includes('ramen')) return 'catering.restaurant.japanese,catering.restaurant.sushi';
-      if (lower.includes('vietnamese')) return 'catering.restaurant.vietnamese';
-      if (lower.includes('american') || lower.includes('burger')) return 'catering.restaurant.american,catering.fast_food.burger';
-      if (lower.includes('cafe') || lower.includes('coffee')) return 'catering.cafe';
-      if (lower.includes('bar')) return 'catering.bar';
-      if (lower.includes('fast')) return 'catering.fast_food';
-      return `catering.restaurant.${lower},catering.restaurant`;
-    });
-    cats = [...new Set(mapped.join(',').split(','))].join(',');
+  if (includeCategories.length) {
+    const mapped = includeCategories
+      .map(c => GEOAPIFY_CATEGORY_MAP[c] || `catering.restaurant.${c.toLowerCase().replace(/\s+/g, '_')}`)
+      .join(',')
+      .split(',');
+    cats = [...new Set(mapped)].filter(Boolean).join(',');
   }
-  const limit = categoryFilter && categoryFilter.length ? 100 : 100;
-  const url = `https://api.geoapify.com/v2/places?categories=${cats}&filter=circle:${lon},${lat},${Math.round(radiusM)}&bias=proximity:${lon},${lat}&limit=${limit}&apiKey=${GEOAPIFY_KEY}`;
+  const url = `https://api.geoapify.com/v2/places?categories=${encodeURIComponent(cats)}&filter=circle:${lon},${lat},${Math.round(radiusM)}&bias=proximity:${lon},${lat}&limit=100&apiKey=${GEOAPIFY_KEY}`;
   try {
     const res = await fetch(url);
     if (!res.ok) return null;
@@ -383,17 +466,12 @@ async function fetchGeoapify(lat, lon, radiusM, categoryFilter = null) {
       const latE = p.lat || f.geometry?.coordinates?.[1];
       const lonE = p.lon || f.geometry?.coordinates?.[0];
       if (!latE || !lonE) continue;
-      let cuisine = 'Restaurant';
       const catsArr = p.categories || [];
-      const specific = catsArr.find(c => c.startsWith('catering.restaurant.') && c !== 'catering.restaurant');
-      if (specific) cuisine = specific.split('.').pop().replace(/_/g, ' ');
-      else if (catsArr.includes('catering.cafe')) cuisine = 'Cafe';
-      else if (catsArr.includes('catering.bar')) cuisine = 'Bar';
-      // Skip pure fast food
-      if (catsArr.includes('catering.fast_food') && !catsArr.some(c => c.startsWith('catering.restaurant'))) continue;
+      const cuisines = classifyPlace(name, catsArr);
       out.push({
         name,
-        cuisine: cuisine.charAt(0).toUpperCase() + cuisine.slice(1),
+        cuisine: cuisines[0],
+        cuisines,
         price: '$$',
         lat: latE,
         lon: lonE,
@@ -410,7 +488,6 @@ async function fetchGeoapify(lat, lon, radiusM, categoryFilter = null) {
 
 async function fetchPhoton(lat, lon, radiusM) {
   try {
-    // Photon reverse with restaurant tag filter
     const radiusKm = Math.max(1, Math.min(10, radiusM / 1000));
     const url = `https://photon.komoot.io/reverse?lat=${lat}&lon=${lon}&radius=${radiusKm}&osm_tag=amenity:restaurant&limit=50`;
     const res = await fetch(url);
@@ -425,9 +502,11 @@ async function fetchPhoton(lat, lon, radiusM) {
       seen.add(name.toLowerCase());
       const coords = f.geometry?.coordinates;
       if (!coords) continue;
+      const cuisines = classifyPlace(name, [p.osm_value || '']);
       out.push({
         name,
-        cuisine: (p.osm_value || 'Restaurant').replace(/_/g, ' '),
+        cuisine: cuisines[0],
+        cuisines,
         price: '$$',
         lat: coords[1],
         lon: coords[0],
@@ -453,7 +532,6 @@ async function fetchOverpass(lat, lon, radiusM) {
     'https://api.allorigins.win/raw?url='
   ];
 
-  // Try dirt first
   for (const base of directEndpoints) {
     try {
       const url = base + '?data=' + encodeURIComponent(query);
@@ -465,7 +543,6 @@ async function fetchOverpass(lat, lon, radiusM) {
     } catch (e) { console.warn('Direct failed', base); }
   }
 
-  // Try via CORS proxy
   for (const proxy of proxies) {
     for (const base of directEndpoints) {
       try {
@@ -494,9 +571,12 @@ function parseOverpass(data) {
     const latE = el.lat || el.center?.lat;
     const lonE = el.lon || el.center?.lon;
     if (!latE) continue;
+    const raw = el.tags?.cuisine || '';
+    const cuisines = classifyPlace(name, [raw]);
     out.push({
       name,
-      cuisine: ((el.tags?.cuisine || 'Restaurant').split(';')[0] || 'Restaurant').replace(/_/g, ' '),
+      cuisine: cuisines[0],
+      cuisines,
       price: '$$',
       lat: latE,
       lon: lonE,
@@ -508,7 +588,7 @@ function parseOverpass(data) {
 }
 
 function setCurated() {
-  restaurants = CURATED.map(r => ({ ...r, distance: haversine(centerLat, centerLon, r.lat, r.lon).toFixed(1) }));
+  restaurants = CURATED_RAW.map(normalizePlace);
   statusEl.textContent = `Using ${restaurants.length} local Madison Heights / Metro Detroit favorites.`;
   updateFilters();
   applyFilters();
@@ -529,40 +609,51 @@ async function loadLocal() {
   centerLon = loc.lon;
   statusEl.textContent = loc.city + ', ' + loc.state + ' — fetching restaurants...';
   const radiusM = radiusMiles * 1609.34;
-  // Prefer Geoapify
-  let fetched = await fetchGeoapify(centerLat, centerLon, radiusM);
+  let fetched = await fetchGeoapify(centerLat, centerLon, radiusM, [...cuisineYes]);
   let source = 'Geoapify';
   if (!fetched || fetched.length < 3) {
     fetched = await fetchOverpass(centerLat, centerLon, radiusM);
     source = 'OpenStreetMap';
   }
   if (fetched && fetched.length > 3) {
-    restaurants = fetched.map(r => ({ ...r, distance: haversine(centerLat, centerLon, r.lat, r.lon).toFixed(1) }));
+    restaurants = fetched.map(r => ({
+      ...r,
+      distance: haversine(centerLat, centerLon, r.lat, r.lon).toFixed(1)
+    }));
     statusEl.textContent = 'Loaded ' + restaurants.length + ' spots near ' + loc.city + ' (' + source + ').';
   } else {
-    statusEl.textContent = 'Live lookup failed for ' + currentZip + ' (public Overpass is rate-limited). Showing Madison Heights list. Use Shuffle to randomize, or switch to Custom.';
+    statusEl.textContent = 'Live lookup failed for ' + currentZip + '. Showing Madison Heights list.';
     setCurated();
     return;
   }
   eliminated.clear();
-  cuisineYes.clear();
-  cuisineNo.clear();
   updateFilters();
   applyFilters();
 }
 
 function updateFilters() {
-  const cuisines = [...new Set(restaurants.map(r => r.cuisine).filter(Boolean))].sort();
+  const present = new Set([...cuisineYes, ...cuisineNo]);
+  restaurants.forEach(r => (r.cuisines || [r.cuisine]).forEach(c => { if (c) present.add(c); }));
+  const ordered = [
+    ...GRANULAR_CATEGORIES.filter(c => present.has(c)),
+    ...[...present].filter(c => !GRANULAR_CATEGORIES.includes(c)).sort()
+  ];
   const cont = document.getElementById('cuisineFilters');
-  cont.innerHTML = cuisines.map(c => {
-    const state = cuisineYes.has(c) ? 'no' : '';
-    return `<span class="filter-chip ${state}" data-cuisine="${c}">${c}</span>`;
+  cont.innerHTML = ordered.map(c => {
+    const cls = cuisineYes.has(c) ? 'yes' : (cuisineNo.has(c) ? 'no' : '');
+    return `<span class="filter-chip ${cls}" data-cuisine="${c}">${c}</span>`;
   }).join('') || '<span style="color:#a0a0b0;font-size:0.8rem;">No categories</span>';
   cont.querySelectorAll('.filter-chip').forEach(chip => {
     chip.onclick = () => {
       const c = chip.dataset.cuisine;
-      if (cuisineYes.has(c)) cuisineYes.delete(c);
-      else cuisineYes.add(c);
+      if (cuisineYes.has(c)) {
+        cuisineYes.delete(c);
+        cuisineNo.add(c);
+      } else if (cuisineNo.has(c)) {
+        cuisineNo.delete(c);
+      } else {
+        cuisineYes.add(c);
+      }
       updateFilters();
       applyFilters();
     };
@@ -590,16 +681,18 @@ document.getElementById('priceFilters').querySelectorAll('.filter-chip').forEach
 });
 
 function applyFilters() {
-  filtered = restaurants.filter(r => {
+  const filtered = restaurants.filter(r => {
     if (eliminated.has(r.name)) return false;
-    if (cuisineYes.has(r.cuisine)) return false; // selected = excluded
+    const tags = r.cuisines || [r.cuisine];
+    if (cuisineNo.size && tags.some(t => cuisineNo.has(t))) return false;
+    if (cuisineYes.size && !tags.some(t => cuisineYes.has(t))) return false;
     if (activePrice !== 'all' && r.price !== activePrice) return false;
     return true;
   });
   const limit = document.getElementById('draw12').checked && filtered.length > 15;
   currentPool = limit ? [...filtered].sort(() => 0.5 - Math.random()).slice(0, 15) : [...filtered];
   drawWheel();
-  renderRoster();
+  renderRoster(filtered);
   spinBtn.disabled = currentPool.length < 2;
 }
 
@@ -670,7 +763,6 @@ let lastTick = -1;
 function onSpinEnd() {
   if (!currentPool.length) return;
   const slice = (Math.PI * 2) / currentPool.length;
-  // Pointer is at top (-PI/2). Compute which slice is under it.
   let rel = (-Math.PI / 2 - angle) % (Math.PI * 2);
   if (rel < 0) rel += Math.PI * 2;
   const idx = Math.floor(rel / slice) % currentPool.length;
@@ -681,7 +773,7 @@ function onSpinEnd() {
 
 function showWinner(rest) {
   document.getElementById('winnerName').textContent = rest.name;
-  let d = rest.cuisine || '';
+  let d = (rest.cuisines || [rest.cuisine]).join(' • ') || '';
   if (rest.price) d += ' • ' + rest.price;
   if (rest.distance) d += ' • ' + rest.distance + ' mi';
   if (rest.address) d += '<br>' + rest.address;
@@ -705,15 +797,16 @@ function showWinner(rest) {
   winnerModal.classList.add('show');
 }
 
-function renderRoster() {
+function renderRoster(list = restaurants) {
   const roster = document.getElementById('roster');
-  if (currentMode !== 'local' || !restaurants.length) { roster.style.display = 'none'; return; }
+  if (currentMode !== 'local' || !list.length) { roster.style.display = 'none'; return; }
   roster.style.display = 'block';
   roster.innerHTML = `
-    <div style="font-weight:600;margin-bottom:8px;">Full list (${restaurants.length}) — ${currentPool.length} on wheel</div>
-  ` + restaurants.map(r => {
+    <div style="font-weight:600;margin-bottom:8px;">Matching list (${list.length}) — ${currentPool.length} on wheel</div>
+  ` + list.map(r => {
     const onWheel = currentPool.some(p => p.name === r.name);
-    return `<div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid #333;font-size:0.85rem;${onWheel ? 'background:#252530;' : ''}"><span>${r.name}<br><small style="color:#a0a0b0">${r.cuisine} ${r.price||''}</small></span><button class="small secondary add-custom" data-name="${r.name}">+</button></div>`;
+    const label = (r.cuisines || [r.cuisine]).join(' • ');
+    return `<div style="display:flex;justify-content:space-between;padding:6px 0;border-bottom:1px solid #333;font-size:0.85rem;${onWheel ? 'background:#252530;' : ''}"><span>${r.name}<br><small style="color:#a0a0b0">${label} ${r.price||''}</small></span><button class="small secondary add-custom" data-name="${r.name}">+</button></div>`;
   }).join('');
   roster.querySelectorAll('.add-custom').forEach(b => {
     b.onclick = () => {
@@ -819,11 +912,6 @@ document.getElementById('eliminateBtn').onclick = document.getElementById('modal
 };
 document.getElementById('closeModal').onclick = () => winnerModal.classList.remove('show');
 
-document.getElementById('soundToggle').onclick = () => {
-  soundOn = !soundOn;
-  document.getElementById('soundToggle').textContent = soundOn ? '🔊' : '🔇';
-};
-
 document.getElementById('addItemBtn').onclick = () => {
   const n = document.getElementById('addName').value.trim();
   if (!n) return;
@@ -859,15 +947,9 @@ document.getElementById('savedWheels').onchange = function() {
 };
 
 async function shuffleList() {
-  statusEl.textContent = 'Loading a new list from backup source...';
+  statusEl.textContent = 'Fetching fresh list with current filters...';
   const zip = document.getElementById('zipInput').value.trim() || currentZip || '48071';
   currentZip = zip;
-  cuisineYes.clear();
-  cuisineNo.clear();
-  activePrice = 'all';
-  document.querySelectorAll('#priceFilters .filter-chip').forEach(c => c.classList.remove('active'));
-  const anyPrice = document.querySelector('#priceFilters .filter-chip[data-price="all"]');
-  if (anyPrice) anyPrice.classList.add('active');
 
   const loc = await fetchZip(zip);
   if (!loc) {
@@ -878,33 +960,54 @@ async function shuffleList() {
   centerLon = loc.lon;
   const radiusM = radiusMiles * 1609.34;
 
-  // Second API: Overpass, third: Photon, then Geoapify
-  let fetched = await fetchOverpass(centerLat, centerLon, radiusM);
-  let source = 'Overpass';
+  const includeCats = [...cuisineYes];
+  let fetched = await fetchGeoapify(centerLat, centerLon, radiusM, includeCats);
+  let source = 'Geoapify';
+  if (!fetched || fetched.length < 4) {
+    fetched = await fetchOverpass(centerLat, centerLon, radiusM);
+    source = 'OpenStreetMap';
+  }
   if (!fetched || fetched.length < 4) {
     fetched = await fetchPhoton(centerLat, centerLon, radiusM);
     source = 'Photon';
   }
-  if (!fetched || fetched.length < 4) {
-    fetched = await fetchGeoapify(centerLat, centerLon, radiusM);
-    source = 'Geoapify';
+  if (!fetched || !fetched.length) {
+    statusEl.textContent = 'No restaurants returned for this ZIP and radius.';
+    return;
   }
-  if (fetched && fetched.length > 4) {
-    restaurants = fetched.map(r => ({ ...r, distance: haversine(centerLat, centerLon, r.lat, r.lon).toFixed(1) }));
-    eliminated.clear();
-    updateFilters();
-    applyFilters();
-    statusEl.textContent = 'New list from ' + source + ': ' + restaurants.length + ' spots near ' + loc.city + '.';
-  } else {
-    statusEl.textContent = 'Backup source returned nothing. Try a different ZIP.';
-  }
+
+  const withDist = fetched.map(r => {
+    const cuisines = r.cuisines || classifyPlace(r.name, [r.cuisine]);
+    return {
+      ...r,
+      cuisine: cuisines[0],
+      cuisines,
+      distance: haversine(centerLat, centerLon, r.lat, r.lon).toFixed(1)
+    };
+  });
+
+  const unseen = withDist.filter(r => !seenNames.has((r.name || '').trim().toLowerCase()));
+  restaurants = (unseen.length >= 3 ? unseen : withDist).sort(() => Math.random() - 0.5);
+  restaurants.forEach(r => seenNames.add((r.name || '').trim().toLowerCase()));
+
+  eliminated.clear();
+  updateFilters();
+  applyFilters();
+
+  const activeSummary = [
+    cuisineYes.size ? `Only: ${[...cuisineYes].join(', ')}` : '',
+    cuisineNo.size ? `No: ${[...cuisineNo].join(', ')}` : ''
+  ].filter(Boolean).join(' | ');
+  statusEl.textContent = `Loaded ${restaurants.length} spots (${source}) near ${loc.city}${activeSummary ? ' — ' + activeSummary : ''}.`;
 }
 
 function shuffleWheel() {
   if (restaurants.length < 2) return;
   const pool = restaurants.filter(r => {
     if (eliminated.has(r.name)) return false;
-    if (cuisineYes.has(r.cuisine)) return false;
+    const tags = r.cuisines || [r.cuisine];
+    if (cuisineNo.size && tags.some(t => cuisineNo.has(t))) return false;
+    if (cuisineYes.size && !tags.some(t => cuisineYes.has(t))) return false;
     if (activePrice !== 'all' && r.price !== activePrice) return false;
     return true;
   });
@@ -912,20 +1015,18 @@ function shuffleWheel() {
     statusEl.textContent = 'Not enough matching spots to shuffle.';
     return;
   }
-  // Shuffle the full filtered list order, then put 15 on the wheel
-  restaurants = [...pool].sort(() => Math.random() - 0.5).concat(restaurants.filter(r => !pool.includes(r)));
-  const count = Math.min(15, pool.length);
-  currentPool = restaurants.filter(r => pool.some(p => p.name === r.name)).slice(0, count);
+  const shuffled = [...pool].sort(() => Math.random() - 0.5);
+  const count = Math.min(15, shuffled.length);
+  currentPool = shuffled.slice(0, count);
   angle = 0;
   drawWheel();
-  renderRoster();
+  renderRoster(pool);
   statusEl.textContent = 'Shuffled — ' + currentPool.length + ' on the wheel.';
   spinBtn.disabled = false;
 }
 
 document.getElementById('shuffleOnlyBtn').onclick = shuffleWheel;
 
-// Wire shuffle
 document.getElementById('shuffleBtn').onclick = async () => {
   const btn = document.getElementById('shuffleBtn');
   const original = btn.textContent;
@@ -936,13 +1037,29 @@ document.getElementById('shuffleBtn').onclick = async () => {
   btn.disabled = false;
 };
 
-// Boot immediately with local data so the spinner is always visible
+document.getElementById('supportBtn').onclick = function (e) {
+  const subject = encodeURIComponent('dinner spinnur support');
+  const body = encodeURIComponent(
+    `Hi,\n\nI need help with dinner spinnur.\n\n` +
+    `--- App State ---\n` +
+    `Mode: ${currentMode}\n` +
+    `ZIP: ${currentZip} (${radiusMiles} mi)\n` +
+    `Included: ${[...cuisineYes].join(', ') || 'None'}\n` +
+    `Excluded: ${[...cuisineNo].join(', ') || 'None'}\n` +
+    `Price: ${activePrice}\n`
+  );
+  this.href = `mailto:hello@itsthecorn.dog?subject=${subject}&body=${body}`;
+};
+
+document.getElementById('cookieOk').onclick = () => {
+  document.getElementById('cookieBanner').style.display = 'none';
+};
+
+// Boot
 setCurated();
 updateSaved();
 renderCustomList();
-// Optional live upgrade in background
 setTimeout(() => { if (currentMode === 'local') loadLocal(); }, 100);
 </script>
 </body>
 </html>
- 
